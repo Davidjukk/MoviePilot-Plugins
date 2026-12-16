@@ -107,15 +107,17 @@ class CloudSubscribeSize(_PluginBase):
     # 插件描述
     plugin_desc = (
         "感谢原作者 odomu 的开源贡献（github.com/odomu/MoviePilot-Plugins）。"
-        "本版在其 1.7.13 基础上加固："
+        "本版在其 1.7.14 基础上加固："
         "① 转存前按分享内真实视频文件累加体积，标题标注的体积不可信，"
         "低于门槛或没有有效视频的引流分享直接跳过；"
-        "② 修复夸克带 ?pwd= 提取码的分享无法读取与转存的问题。"
+        "② 修复夸克带 ?pwd= 提取码的分享无法读取与转存的问题；"
+        "③ 适配 MoviePilot v3.2.12：转存目标回落到媒体库根时按媒体类型补回一级目录，"
+        "本地媒体目录不可写时立即判失败并写明原因。"
     )
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/Davidjukk/MoviePilot-Plugins/main/icons/cloudsubscribe.png"
     # 插件版本
-    plugin_version = "1.7.13.2"
+    plugin_version = "1.7.14.1"
     # 插件作者
     plugin_author = "davidjuk"
     # 作者主页
@@ -290,26 +292,35 @@ class CloudSubscribeSize(_PluginBase):
             self.__dict__["_cloudsubscribe_data_store"] = store
         return store
 
+    def get_config(self, plugin_id: Optional[str] = None) -> Any:
+        """读取配置，本插件固定使用独立库中的 plugin_config 单行记录。"""
+        if plugin_id and plugin_id != self.__class__.__name__:
+            return super().get_config(plugin_id=plugin_id)
+        return self._get_data_store().load_config()
+
+    def update_config(
+            self, config: Dict[str, Any], plugin_id: Optional[str] = None
+    ) -> Optional[bool]:
+        """保存配置到独立库，不再写平台 plugininstance.config_data。"""
+        if plugin_id and plugin_id != self.__class__.__name__:
+            return super().update_config(config=config, plugin_id=plugin_id)
+        self._get_data_store().save_config(config or {})
+        return True
+
     def get_data(self, key: Optional[str] = None, plugin_id: Optional[str] = None) -> Any:
         """读取插件业务数据与可恢复运行状态，统一使用私有库。"""
-        target_plugin = plugin_id or self.__class__.__name__
-        if target_plugin == self.__class__.__name__ and key:
-            if CloudSubscribeDataStore.handles(key):
-                return self._get_data_store().load(key)
-            return None
-        return super().get_data(key=key, plugin_id=plugin_id)
+        if key and CloudSubscribeDataStore.handles(key):
+            return self._get_data_store().load(key)
+        return None
 
     def save_data(
             self, key: str, value: Any, plugin_id: Optional[str] = None
     ) -> None:
-        """保存插件数据"""
-        target_plugin = plugin_id or self.__class__.__name__
-        if target_plugin == self.__class__.__name__:
-            if CloudSubscribeDataStore.handles(key):
-                self._get_data_store().save(key, value)
-                return
-            raise ValueError(f"未声明的数据键不能写入 PluginData：{key}")
-        super().save_data(key=key, value=value, plugin_id=plugin_id)
+        """保存插件数据到私有库，不再回退平台 PluginData。"""
+        if CloudSubscribeDataStore.handles(key):
+            self._get_data_store().save(key, value)
+            return
+        raise ValueError(f"未声明的数据键不能写入私有库：{key}")
 
     def _get_component(self, component_type):
         return get_component(self, component_type, "_plugin_components")
@@ -442,8 +453,15 @@ class CloudSubscribeSize(_PluginBase):
         self._offline_monitor_lock = RLock()
         self._offline_scheduler_lock = RLock()
         # 初始化独立数据库并修复历史分组键。
-        self._get_data_store().initialize()
-        self._apply_plugin_config(config, reset_runtime=True)
+        store = self._get_data_store()
+        store.initialize()
+        if not store.config_migrated():
+            # 平台配置是升级前唯一在用的配置源，首次启动时整体迁入独立库并落标记。
+            if config:
+                store.save_config(dict(config))
+            store.mark_config_migrated()
+        stored_config = store.load_config()
+        self._apply_plugin_config(stored_config, reset_runtime=True)
 
     def _apply_plugin_config(
             self, config: Optional[Dict[str, Any]], reset_runtime: bool = False

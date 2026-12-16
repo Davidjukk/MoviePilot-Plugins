@@ -9,14 +9,14 @@
 ## 致谢
 
 这个插件**不是原创**。全部功能设计、代码实现和长期维护都来自 **odomu**，
-本目录只是在其基础上做了两处本地加固（见下文）。
+本目录只是在其基础上做了三处本地加固（见下文）。
 
 - 原版插件仓库：**https://github.com/odomu/MoviePilot-Plugins**
 - 原版使用说明：https://github.com/odomu/MoviePilot-Plugins/blob/main/docs/cloudsubscribe.md
 - 原作者 GitHub：https://github.com/odomu
 
 如果能用，请去原仓库给 odomu 点个 Star —— 真正干活的是他。
-本站版本是**派生版**（版本号 `1.7.13.2`，基于原版 `1.7.13`），版权归原作者所有，
+本站版本是**派生版**（版本号 `1.7.14.1`，基于原版 `1.7.14`），版权归原作者所有，
 不受本仓库 MIT 许可的重新授权。
 
 ## 功能概述
@@ -26,9 +26,9 @@
 - 与 MoviePilot 订阅打通：订阅缺集时自动补搜、转存，并生成 STRM。
 - 平台规则组复用 MoviePilot 自身的「规则组 / 自定义规则」，用于过滤清晰度与体积。
 
-## 本地加固（相对上游 1.7.13）
+## 本地加固（相对上游 1.7.14）
 
-两处改动都带 `PATCH:cloudsubscribe-*` 标记，可用 `grep -rn "PATCH:cloudsubscribe" .` 定位。
+三处改动中的前两处带 `PATCH:cloudsubscribe-*` 标记，可用 `grep -rn "PATCH:cloudsubscribe" .` 定位；第三处改在 `handlers/sync/` 的 `naming.py`、`service.py`、`postprocess.py`。
 
 ### 1. 真实体积校验 —— `handlers/search/platform_rules.py`
 
@@ -47,6 +47,20 @@
 
 **做法**：保留原有文本解析，匹配不到时再按 `?`/`&` 后的 `pwd`、`password`、`passcode`、`accesscode`
 参数兜底。`_share_access()` 是状态检查、列目录、搜索、转存的唯一入口，一处修好全链路生效。
+
+### 3. MoviePilot v3.2.12 转存目录/STRM 修复 —— `handlers/sync/`
+
+**问题**：新版 MP 把「按类型/分类建目录」下放为媒体库目录级开关，两个开关都关闭时
+`TransHandler().get_dest_dir()` 只返回媒体库根，转存目标会落到网盘根目录，本地映射成挂载卷根后
+普通用户无写权限，STRM 永远生成失败，每 20~60 秒重试一次、空转 30 分钟才判失败。
+
+**做法**：分类根目录回落到媒体库根时按媒体类型补回一级目录（电影/电视剧）；
+生成 STRM 遇到 `PermissionError` 记录致命标记，后处理立即判失败并写明「本地媒体目录不可写」。
+
+## 上游同步记录
+
+- **1.7.14.1**（当前）：同步上游 `1.7.14`，保留以上三项本地加固，并按本仓库插件 ID `CloudSubscribeSize`
+  重建前端 `dist/assets`（含上游新增的 `config/load` 独立配置读取）。
 
 ## 目录结构
 
